@@ -117,10 +117,9 @@ Next steps:
   1) Put your data into a project folder, e.g. .\my_project:
        my_project\images\0001.png, 0002.png, ...
        my_project\voices\0001.mp3, 0002.mp3, ...
-  2) Run the pipeline:
+  2) Launch the GUI:
+       .\gui.bat
+     or run the CLI directly:
        .\run.bat .\my_project
-     or:
-       .\.venv\Scripts\Activate.ps1
-       python pipeline.py .\my_project
 
 "@

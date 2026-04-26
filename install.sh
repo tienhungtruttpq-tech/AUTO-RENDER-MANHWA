@@ -113,6 +113,21 @@ fi
 log "python3 ${PY_VERSION} OK"
 
 # ---------------------------------------------------------------------------
+# Tkinter for the GUI (stdlib but a separate apt/dnf package on Linux)
+# ---------------------------------------------------------------------------
+if ! python3 -c 'import tkinter' >/dev/null 2>&1; then
+    log "Tkinter missing -> installing"
+    case "$PM" in
+        apt)             install_pkg python3-tk ;;
+        dnf)             install_pkg python3-tkinter ;;
+        pacman)          install_pkg tk ;;
+        zypper)          install_pkg python3-tk ;;
+        brew)            warn "macOS Tkinter usually ships with python.org installs. The CLI still works without it." ;;
+        unknown)         warn "Could not auto-install Tkinter; the GUI (gui.py) won't launch but the CLI still works." ;;
+    esac
+fi
+
+# ---------------------------------------------------------------------------
 # Create venv + install requirements
 # ---------------------------------------------------------------------------
 if [[ ! -d .venv ]]; then
@@ -150,9 +165,9 @@ Next steps:
   1) Put your data into a project folder, e.g. ./my_project:
        my_project/images/0001.png, 0002.png, ...
        my_project/voices/0001.mp3, 0002.mp3, ...
-  2) Run the pipeline:
+  2) Launch the GUI:
+       ./gui.sh
+     or run the CLI directly:
        ./run.sh ./my_project
-     or:
-       source .venv/bin/activate && python pipeline.py ./my_project
 
 EOF

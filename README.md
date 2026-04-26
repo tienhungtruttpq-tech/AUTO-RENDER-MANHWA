@@ -57,7 +57,32 @@ my_project/
 
 ---
 
-## Chạy
+## Chạy — GUI (khuyến nghị)
+
+### Windows
+
+Double-click `gui.bat` hoặc trong PowerShell/cmd:
+
+```powershell
+.\gui.bat
+```
+
+### Linux / macOS
+
+```bash
+./gui.sh
+```
+
+GUI có:
+- Folder picker chọn dự án (native Windows / macOS / Linux dialog).
+- Preview số cặp tìm được + tổng thời lượng dự kiến.
+- Nút **Auto-rename** đổi tên file thành `0001`/`0002`/… nếu chưa zero-pad.
+- Dropdown chọn encoder (auto / nvenc / qsv / amf / vaapi / libx264).
+- Editor settings nhanh (saturation / contrast / gamma / Ken Burns / chunk size) — bấm **Save** ghi vào `settings.py`.
+- Nút **▶ RENDER** + log realtime + progress bar; **■ Stop** dừng giữa chừng.
+- Nút **📂 Open output.mp4** mở video xong ngay trong player mặc định.
+
+## Chạy — CLI
 
 ### Linux / macOS
 
