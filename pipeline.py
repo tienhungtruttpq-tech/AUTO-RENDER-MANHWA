@@ -102,7 +102,7 @@ class Chunk:
 
     @property
     def total_duration(self) -> float:
-        return sum(s.duration for s in self.segments)
+        return sum(_frame_aligned_duration(s.duration) for s in self.segments)
 
     def is_done(self, manifest: dict) -> bool:
         info = manifest.get("chunks", {}).get(self.id, {})
@@ -306,15 +306,26 @@ def build_kenburns_expr(segment_index: int, frames: int) -> str:
     return f"{zt:.6f}-{span:.6f}*on/{denom}"
 
 
+def _frame_aligned_duration(audio_dur: float) -> float:
+    """Snap to nearest video frame so v/a stay in lockstep per-segment."""
+    frames = max(1, round(audio_dur * cfg.FPS))
+    return frames / cfg.FPS
+
+
 def build_chunk_command(chunk: Chunk, encoder: EncoderInfo) -> list[str]:
     n = len(chunk.segments)
     width, height = cfg.RESOLUTION
-    big_w, big_h = width * 2, height * 2
+    # 1.5x output is plenty for an 8% Ken Burns zoom and ~50% fewer pixels
+    # than full 4K upscale.
+    big_w = (int(width * 1.5) + 1) & ~1   # force even
+    big_h = (int(height * 1.5) + 1) & ~1
     inputs: list[str] = []
 
-    # Image inputs (looped, duration-bounded)
+    # Image inputs: image2 demuxer reads exactly 1 frame per input.
+    # zoompan then expands that single frame to `d` output frames at `fps`,
+    # giving exactly duration*fps frames per segment.
     for seg in chunk.segments:
-        inputs += ["-loop", "1", "-t", f"{seg.duration:.4f}", "-i", str(seg.image)]
+        inputs += ["-i", str(seg.image)]
 
     # Audio inputs
     for seg in chunk.segments:
@@ -324,18 +335,28 @@ def build_chunk_command(chunk: Chunk, encoder: EncoderInfo) -> list[str]:
     video_parts: list[str] = []
     audio_parts: list[str] = []
     for i, seg in enumerate(chunk.segments):
-        frames = max(1, round(seg.duration * cfg.FPS))
+        v_dur = _frame_aligned_duration(seg.duration)
+        frames = round(v_dur * cfg.FPS)
         zoom_expr = build_kenburns_expr(i, frames)
         video_parts.append(
             f"[{i}:v]"
             f"scale={big_w}:{big_h}:force_original_aspect_ratio=decrease:flags=lanczos,"
             f"pad={big_w}:{big_h}:(ow-iw)/2:(oh-ih)/2:color=black,"
             f"setsar=1,"
-            f"zoompan=z='{zoom_expr}':d={frames}:s={width}x{height}:fps={cfg.FPS}"
+            f"zoompan=z='{zoom_expr}':d={frames}:s={width}x{height}:fps={cfg.FPS},"
+            f"format=yuv420p,setpts=PTS-STARTPTS"
             f"[v{i}]"
         )
+        # Pad with silence to v_dur and trim to v_dur so audio length is
+        # exactly the frame-aligned video duration. This is what kills drift.
         audio_parts.append(
-            f"[{n + i}:a]aresample={cfg.AUDIO_SAMPLE_RATE}:async=1:first_pts=0[a{i}]"
+            f"[{n + i}:a]"
+            f"aresample={cfg.AUDIO_SAMPLE_RATE}:resampler=soxr,"
+            f"aformat=sample_fmts=fltp:channel_layouts=stereo,"
+            f"apad=whole_dur={v_dur:.6f},"
+            f"atrim=end={v_dur:.6f},"
+            f"asetpts=PTS-STARTPTS"
+            f"[a{i}]"
         )
 
     concat_pairs = "".join(f"[v{i}][a{i}]" for i in range(n))
@@ -351,8 +372,9 @@ def build_chunk_command(chunk: Chunk, encoder: EncoderInfo) -> list[str]:
         "-c:v", encoder.name, *encoder.args,
         "-c:a", "aac", "-b:a", cfg.AUDIO_BITRATE,
         "-ar", str(cfg.AUDIO_SAMPLE_RATE),
+        "-ac", "2",
         "-r", str(cfg.FPS),
-        "-vsync", "cfr",
+        "-fps_mode", "cfr",
         "-pix_fmt", "yuv420p",
         "-movflags", "+faststart",
         str(chunk.output),
@@ -518,8 +540,10 @@ def run_pipeline(project: Path, *, clean: bool, probe_only: bool) -> None:
     log.info("Found %d image/voice pairs", len(images))
     durations = probe_all_durations(voices)
     segments = build_segments(images, voices, durations)
-    total = sum(s.duration for s in segments)
-    log.info("Total expected duration: %.3fs (%.2f min)", total, total / 60)
+    audio_total = sum(s.duration for s in segments)
+    total = sum(_frame_aligned_duration(s.duration) for s in segments)
+    log.info("Total expected duration: %.3fs frame-aligned (audio sum %.3fs, %.2f min)",
+             total, audio_total, total / 60)
 
     if probe_only:
         log.info("Probe-only mode; exiting after probe")
